@@ -15,6 +15,16 @@ class FoodItem {
     required this.priceCents,
   });
 
+  /// Returns a copy of this item with the given fields changed.
+  FoodItem copyWith({String? name, String? category, int? priceCents}) {
+    return FoodItem(
+      id: id,
+      name: name ?? this.name,
+      category: category ?? this.category,
+      priceCents: priceCents ?? this.priceCents,
+    );
+  }
+
   /// Builds a FoodItem from a database row.
   factory FoodItem.fromMap(Map<String, Object?> map) {
     return FoodItem(
