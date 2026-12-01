@@ -106,6 +106,34 @@ class DatabaseHelper {
     return rows.map(FoodItem.fromMap).toList();
   }
 
+  /// Adds a new menu item and returns its generated id.
+  Future<int> insertFoodItem(FoodItem item) async {
+    final db = await database;
+    final id = await db.insert(foodItemsTable, item.toMap());
+    _notifyChanged();
+    return id;
+  }
+
+  /// Saves changes to an existing menu item (matched by id).
+  Future<void> updateFoodItem(FoodItem item) async {
+    final db = await database;
+    await db.update(
+      foodItemsTable,
+      item.toMap(),
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
+    _notifyChanged();
+  }
+
+  /// Deletes a menu item. Saved order plans keep their copy of the item's
+  /// name and price; only their link to the item is cleared (ON DELETE SET NULL).
+  Future<void> deleteFoodItem(int id) async {
+    final db = await database;
+    await db.delete(foodItemsTable, where: 'id = ?', whereArgs: [id]);
+    _notifyChanged();
+  }
+
   // ---------------------------------------------------------------------------
   // Order plans
   // ---------------------------------------------------------------------------

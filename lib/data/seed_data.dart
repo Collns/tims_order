@@ -1,5 +1,8 @@
 import '../models/food_item.dart';
 
+/// Categories offered when adding or editing a menu item.
+const List<String> menuCategories = ['Drinks', 'Baked Goods', 'Breakfast', 'Lunch'];
+
 /// The 20 menu items inserted into the database the first time the app runs.
 /// Names are generic coffee-shop items; prices are made up (in cents).
 const List<FoodItem> seedFoodItems = [
