@@ -123,6 +123,28 @@ class DatabaseHelper {
     return _attachItems(db, rows.first);
   }
 
+  /// Returns every saved order plan with its items, newest date first.
+  ///
+  /// Uses two queries (plans, then all plan items) instead of one query per
+  /// plan, and groups the items by plan id in Dart.
+  Future<List<OrderPlan>> getOrderPlans() async {
+    final db = await database;
+    final planRows = await db.query(orderPlansTable, orderBy: 'date DESC');
+    final itemRows = await db.query(orderPlanItemsTable, orderBy: 'id');
+
+    final itemsByPlanId = <int, List<OrderPlanItem>>{};
+    for (final row in itemRows) {
+      final planId = row['plan_id'] as int;
+      itemsByPlanId.putIfAbsent(planId, () => []).add(OrderPlanItem.fromMap(row));
+    }
+
+    return planRows
+        .map(
+          (row) => OrderPlan.fromMap(row, itemsByPlanId[row['id'] as int] ?? []),
+        )
+        .toList();
+  }
+
   /// Loads the items of one plan row and returns the complete OrderPlan.
   Future<OrderPlan> _attachItems(
     DatabaseExecutor db,
