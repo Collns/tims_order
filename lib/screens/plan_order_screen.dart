@@ -9,8 +9,14 @@ import '../utils/money.dart';
 /// Lets the user enter a target cost, pick a date and select food items.
 /// An item can only be selected if the total stays at or under the target.
 /// The selection is then saved as an order plan for that date.
+///
+/// When [plan] is given, the screen opens as its own page in edit mode,
+/// pre-filled with that plan, and updates it instead of creating a new one.
 class PlanOrderScreen extends StatefulWidget {
-  const PlanOrderScreen({super.key});
+  const PlanOrderScreen({super.key, this.plan});
+
+  /// The saved plan to edit, or null to plan a new order.
+  final OrderPlan? plan;
 
   @override
   State<PlanOrderScreen> createState() => _PlanOrderScreenState();
@@ -27,9 +33,21 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   bool _isSaving = false;
   String? _loadError;
 
+  /// Names of items in the plan being edited that are no longer on the menu.
+  List<String> _itemsNoLongerOnMenu = [];
+
+  bool get _isEditing => widget.plan != null;
+
   @override
   void initState() {
     super.initState();
+    final plan = widget.plan;
+    if (plan != null) {
+      // Edit mode: pre-fill the form with the saved plan.
+      _targetController.text = formatCents(plan.targetCents).substring(1);
+      _selectedDate = fromDbDate(plan.date);
+      _selectedIds.addAll(plan.items.map((item) => item.foodItemId).nonNulls);
+    }
     _loadFoodItems();
     // Reload the menu when items are added/edited/deleted in another tab.
     _db.changes.addListener(_loadFoodItems);
@@ -62,6 +80,13 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
         _loadError = null;
         final existingIds = items.map((item) => item.id).toSet();
         _selectedIds.removeWhere((id) => !existingIds.contains(id));
+        final plan = widget.plan;
+        if (plan != null) {
+          _itemsNoLongerOnMenu = [
+            for (final item in plan.items)
+              if (!existingIds.contains(item.foodItemId)) item.itemName,
+          ];
+        }
       });
     } catch (error) {
       if (!mounted) return;
@@ -131,20 +156,28 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
     final date = toDbDate(_selectedDate);
     final existingPlan = await _db.getOrderPlanByDate(date);
     if (!mounted) return;
-    if (existingPlan != null) {
+    // Only ask when the date belongs to a different plan than the one being
+    // edited.
+    if (existingPlan != null && existingPlan.id != widget.plan?.id) {
       final replace = await _confirmReplace();
       if (replace != true || !mounted) return;
     }
 
     setState(() => _isSaving = true);
     try {
-      await _db.saveOrderPlan(
-        OrderPlan(
-          date: date,
-          targetCents: target,
-          items: _selectedItems.map(OrderPlanItem.fromFoodItem).toList(),
-        ),
+      final plan = OrderPlan(
+        id: widget.plan?.id,
+        date: date,
+        targetCents: target,
+        items: _selectedItems.map(OrderPlanItem.fromFoodItem).toList(),
       );
+      if (_isEditing) {
+        await _db.updateOrderPlan(plan);
+        // Go back to the list; it shows the "updated" message.
+        if (mounted) Navigator.pop(context, true);
+        return;
+      }
+      await _db.saveOrderPlan(plan);
       if (!mounted) return;
       setState(() => _selectedIds.clear());
       _showMessage('Order plan saved for ${_formatDate(_selectedDate)}.');
@@ -190,6 +223,18 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final content = _buildContent(context);
+    if (!_isEditing) return content;
+
+    // In edit mode this screen is pushed as its own page, so it needs
+    // its own app bar with a back button.
+    return Scaffold(
+      appBar: AppBar(title: const Text('Edit order plan')),
+      body: content,
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -200,6 +245,19 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
     final target = _targetCents;
     return Column(
       children: [
+        if (_itemsNoLongerOnMenu.isNotEmpty)
+          MaterialBanner(
+            content: Text(
+              'No longer on the menu, so removed from this plan: '
+              '${_itemsNoLongerOnMenu.join(', ')}',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => setState(() => _itemsNoLongerOnMenu = []),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: Row(
@@ -269,7 +327,11 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
               child: ElevatedButton.icon(
                 onPressed: _isSaving ? null : _saveOrderPlan,
                 icon: const Icon(Icons.save),
-                label: Text(_isSaving ? 'Saving...' : 'Save order plan'),
+                label: Text(
+                  _isSaving
+                      ? 'Saving...'
+                      : (_isEditing ? 'Update order plan' : 'Save order plan'),
+                ),
               ),
             ),
           ),

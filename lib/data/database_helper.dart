@@ -214,4 +214,46 @@ class DatabaseHelper {
     _notifyChanged();
     return planId;
   }
+
+  /// Updates an existing plan (matched by id): its date, target and items.
+  ///
+  /// If the new date already has a different plan, that other plan is
+  /// replaced (the screen asks the user first). The old items are deleted and
+  /// the new ones inserted, all in one transaction.
+  Future<void> updateOrderPlan(OrderPlan plan) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(
+        orderPlansTable,
+        where: 'date = ? AND id != ?',
+        whereArgs: [plan.date, plan.id],
+      );
+      await txn.update(
+        orderPlansTable,
+        plan.toMap(),
+        where: 'id = ?',
+        whereArgs: [plan.id],
+      );
+      await txn.delete(
+        orderPlanItemsTable,
+        where: 'plan_id = ?',
+        whereArgs: [plan.id],
+      );
+
+      final batch = txn.batch();
+      for (final item in plan.items) {
+        batch.insert(orderPlanItemsTable, item.toMap(plan.id!));
+      }
+      await batch.commit(noResult: true);
+    });
+    _notifyChanged();
+  }
+
+  /// Deletes an order plan. Its items are removed automatically
+  /// by ON DELETE CASCADE.
+  Future<void> deleteOrderPlan(int id) async {
+    final db = await database;
+    await db.delete(orderPlansTable, where: 'id = ?', whereArgs: [id]);
+    _notifyChanged();
+  }
 }

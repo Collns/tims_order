@@ -4,6 +4,7 @@ import '../data/database_helper.dart';
 import '../models/order_plan.dart';
 import '../utils/dates.dart';
 import '../widgets/order_plan_card.dart';
+import 'plan_order_screen.dart';
 
 /// Lets the user look up the order plan for a date, and lists all saved
 /// order plans ordered by date (newest first).
@@ -84,6 +85,55 @@ class _OrderPlansScreenState extends State<OrderPlansScreen> {
     });
   }
 
+  /// Opens [plan] in the edit page and shows a message if it was updated.
+  Future<void> _editPlan(OrderPlan plan) async {
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => PlanOrderScreen(plan: plan)),
+    );
+    if (updated == true && mounted) {
+      _showMessage('Order plan updated.');
+    }
+  }
+
+  /// Asks for confirmation, then deletes [plan] and its items.
+  Future<void> _deletePlan(OrderPlan plan) async {
+    final dateText = MaterialLocalizations.of(
+      context,
+    ).formatFullDate(fromDbDate(plan.date));
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete order plan?'),
+        content: Text('Delete the order plan for $dateText?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await _db.deleteOrderPlan(plan.id!);
+      if (mounted) _showMessage('Order plan for $dateText deleted.');
+    } catch (error) {
+      if (mounted) _showMessage('Could not delete order plan: $error');
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   void _clearSearch() {
     setState(() {
       _queryDate = null;
@@ -145,7 +195,13 @@ class _OrderPlansScreenState extends State<OrderPlansScreen> {
               ),
             )
           else
-            for (final plan in _plans) OrderPlanCard(plan: plan),
+            for (final plan in _plans)
+              OrderPlanCard(
+                key: ValueKey('plan-${plan.id}'),
+                plan: plan,
+                onEdit: () => _editPlan(plan),
+                onDelete: () => _deletePlan(plan),
+              ),
         ],
       ),
     );
@@ -181,6 +237,8 @@ class _OrderPlansScreenState extends State<OrderPlansScreen> {
           key: ValueKey('query-${result.id}'),
           plan: result,
           initiallyExpanded: true,
+          onEdit: () => _editPlan(result),
+          onDelete: () => _deletePlan(result),
         ),
       ],
     );
