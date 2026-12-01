@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/food_item.dart';
+import '../models/order_plan.dart';
 import 'seed_data.dart';
 
 /// Opens the local SQLite database and runs all queries for the app.
@@ -20,6 +22,12 @@ class DatabaseHelper {
   static const String orderPlanItemsTable = 'order_plan_items';
 
   Database? _database;
+
+  /// Goes up by one after every write. Screens listen to it so they can
+  /// reload their data when another tab changes the database.
+  final ValueNotifier<int> changes = ValueNotifier<int>(0);
+
+  void _notifyChanged() => changes.value++;
 
   /// Returns the open database, opening (and creating) it on first use.
   Future<Database> get database async {
@@ -96,5 +104,64 @@ class DatabaseHelper {
     final db = await database;
     final rows = await db.query(foodItemsTable, orderBy: 'category, name');
     return rows.map(FoodItem.fromMap).toList();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Order plans
+  // ---------------------------------------------------------------------------
+
+  /// Returns the order plan saved for [date] ('yyyy-MM-dd'), or null if none.
+  Future<OrderPlan?> getOrderPlanByDate(String date) async {
+    final db = await database;
+    final rows = await db.query(
+      orderPlansTable,
+      where: 'date = ?',
+      whereArgs: [date],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return _attachItems(db, rows.first);
+  }
+
+  /// Loads the items of one plan row and returns the complete OrderPlan.
+  Future<OrderPlan> _attachItems(
+    DatabaseExecutor db,
+    Map<String, Object?> planRow,
+  ) async {
+    final itemRows = await db.query(
+      orderPlanItemsTable,
+      where: 'plan_id = ?',
+      whereArgs: [planRow['id']],
+      orderBy: 'id',
+    );
+    return OrderPlan.fromMap(
+      planRow,
+      itemRows.map(OrderPlanItem.fromMap).toList(),
+    );
+  }
+
+  /// Saves [plan] and its items. If a plan already exists for the same date,
+  /// it is replaced. Everything runs in one transaction, so a failure never
+  /// leaves a plan saved without its items.
+  Future<int> saveOrderPlan(OrderPlan plan) async {
+    final db = await database;
+    final planId = await db.transaction((txn) async {
+      // Deleting the old plan also deletes its items (ON DELETE CASCADE).
+      await txn.delete(
+        orderPlansTable,
+        where: 'date = ?',
+        whereArgs: [plan.date],
+      );
+      final newId = await txn.insert(orderPlansTable, plan.toMap());
+
+      final batch = txn.batch();
+      for (final item in plan.items) {
+        batch.insert(orderPlanItemsTable, item.toMap(newId));
+      }
+      await batch.commit(noResult: true);
+      return newId;
+    });
+    _notifyChanged();
+    return planId;
   }
 }
